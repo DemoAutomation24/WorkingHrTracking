@@ -57,8 +57,16 @@ Copy the APK to the phone, tap it, and allow "install unknown apps" when asked.
 - **Salary:** Reports > Salary. Balance = pay for hours + bonus - deductions - advances - payments.
 - **Overtime:** gear icon > Overtime pay. Off by default. Changing it recalculates past periods too. Check the threshold and rate that apply to your business.
 - **Projects:** Projects tab > New project > Add line. A line is labour (hours x rate) or material/other (fixed amount).
-- **Project hours are separate from attendance.** A project line never adds to anyone's salary.
+- A hand-typed project line never adds to anyone's salary. Salary comes only from Login/Logout.
 - There is **no PIN or password**. Anyone holding the phone can see and change pay data.
+
+## Project tracking and estimates (version 1.3)
+- **Login** asks for the project and task. **Switch task** moves to another one without logging out.
+- Logged hours count toward the project automatically, at the employee's rate, including overtime. Time logged before this version has no project; open it in **History** and pick one.
+- **Estimated hours** are person-hours: 3 people for 2 hours is 6 hours.
+- **Cost of extra hours** prices the hours worked after the estimate ran out, taken in order of login time.
+- **Profit / loss** = price quoted - (labour + material). Going over the hour estimate is a loss only if cost exceeds the quoted price.
+- Hand-typed labour lines still count. Do not type hours that were also logged.
 
 ## How edge cases behave
 - **Double tap:** buttons disable while saving, taps within 2 seconds of a punch are ignored, and the database allows only one running session.

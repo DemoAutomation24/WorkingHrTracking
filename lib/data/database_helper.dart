@@ -27,7 +27,7 @@ class DatabaseHelper {
         _path = path;
 
   static const _fileName = 'work_hours.db';
-  static const _version = 3;
+  static const _version = 4;
   static const _openEnd = 9007199254740991; // "no logout yet"
 
   static const _usersTable = '''
@@ -76,6 +76,14 @@ CREATE TABLE project_tasks (
 )''',
   ];
 
+  /// Version 4: hours are logged against projects, and projects have estimates.
+  static const trackingSchema = <String>[
+    'ALTER TABLE sessions ADD COLUMN project_id INTEGER',
+    "ALTER TABLE sessions ADD COLUMN task TEXT NOT NULL DEFAULT ''",
+    'ALTER TABLE projects ADD COLUMN est_minutes INTEGER NOT NULL DEFAULT 0',
+    'ALTER TABLE projects ADD COLUMN quote_paise INTEGER NOT NULL DEFAULT 0',
+  ];
+
   static const schema = <String>[
     _usersTable,
     '''
@@ -111,7 +119,11 @@ CREATE TABLE sessions (
       options: OpenDatabaseOptions(
         version: _version,
         onCreate: (db, version) async {
-          for (final statement in [...schema, ...payrollSchema]) {
+          for (final statement in [
+            ...schema,
+            ...payrollSchema,
+            ...trackingSchema
+          ]) {
             await db.execute(statement);
           }
           await _insertUser(db, defaultUser);
@@ -130,6 +142,11 @@ CREATE TABLE sessions (
           }
           if (oldVersion < 3) {
             for (final statement in payrollSchema) {
+              await db.execute(statement);
+            }
+          }
+          if (oldVersion < 4) {
+            for (final statement in trackingSchema) {
               await db.execute(statement);
             }
           }
@@ -246,21 +263,50 @@ CREATE TABLE sessions (
 
   // ------------------------------------------------------------ punching
 
-  Future<void> punchIn(DateTime now, {int userId = 1}) async {
-    final start = _wholeSeconds(now);
+  Future<void> punchIn(DateTime now,
+      {int userId = 1, int? projectId, String task = ''}) async {
     final db = await database;
     await db.transaction((txn) async {
       if (await _openSession(txn, userId) != null) {
         throw SessionException('You are already logged in.');
       }
-      final user = (await _users(txn)).firstWhere((u) => u.id == userId);
-      final session = WorkSession(
-          userId: userId,
-          date: dayKey(start),
-          login: start,
-          ratePaise: user.ratePaise);
-      await _checkOverlap(txn, session);
-      await txn.insert('sessions', session.toMap());
+      await _start(txn, _wholeSeconds(now), userId, projectId, task);
+    });
+  }
+
+  Future<void> _start(DatabaseExecutor txn, DateTime start, int userId,
+      int? projectId, String task) async {
+    final user = (await _users(txn)).firstWhere((u) => u.id == userId);
+    final session = WorkSession(
+        userId: userId,
+        date: dayKey(start),
+        login: start,
+        ratePaise: user.ratePaise,
+        projectId: projectId,
+        task: task.trim());
+    await _checkOverlap(txn, session);
+    await txn.insert('sessions', session.toMap());
+  }
+
+  /// Ends the running entry and starts the next one at the same instant.
+  Future<void> switchTask(DateTime now,
+      {int userId = 1, int? projectId, String task = ''}) async {
+    final at = _wholeSeconds(now);
+    final db = await database;
+    await db.transaction((txn) async {
+      final open = await _openSession(txn, userId);
+      if (open == null) throw SessionException('You are not logged in.');
+      if (open.projectId == projectId && open.task == task.trim()) return;
+      if (!at.isAfter(open.login)) {
+        throw SessionException('Wait a second, then switch.');
+      }
+      await txn.update('sessions',
+          {
+            'logout_ts': at.millisecondsSinceEpoch,
+            'duration_seconds': at.difference(open.login).inSeconds,
+          },
+          where: 'id = ?', whereArgs: [open.id]);
+      await _start(txn, at, userId, projectId, task);
     });
   }
 
@@ -281,7 +327,9 @@ CREATE TABLE sessions (
           login: open.login,
           logout: end,
           notes: open.notes,
-          ratePaise: open.ratePaise);
+          ratePaise: open.ratePaise,
+          projectId: open.projectId,
+          task: open.task);
       await txn.update('sessions', closed.toMap(),
           where: 'id = ?', whereArgs: [open.id]);
     });
@@ -385,21 +433,6 @@ CREATE TABLE sessions (
                   'users', {'name': u.name, 'rate_paise': u.ratePaise});
         }
       }
-      for (final old in backup.sessions) {
-        final s = WorkSession(
-            userId: ids[old.userId]!,
-            date: old.date,
-            login: old.login,
-            logout: old.logout,
-            notes: old.notes,
-            ratePaise: old.ratePaise);
-        if (!replace && await _conflict(txn, s) != null) {
-          skipped++;
-          continue;
-        }
-        await txn.insert('sessions', s.toMap());
-        added++;
-      }
       for (final a in backup.adjustments) {
         final row = a.toMap()
           ..remove('id')
@@ -415,22 +448,44 @@ CREATE TABLE sessions (
         }
         await txn.insert('adjustments', row);
       }
-      final names = {
+      final present = {
         for (final r in await txn.query('projects'))
-          (r['name'] as String).toLowerCase()
+          (r['name'] as String).toLowerCase(): r['id'] as int
       };
+      final projectIds = <int, int>{}; // id in the backup -> id here
       for (final data in backup.projects) {
-        if (names.contains(data.project.name.toLowerCase())) continue;
-        final projectId = await txn.insert(
-            'projects', data.project.toMap()..remove('id'));
-        for (final t in data.tasks) {
-          await txn.insert(
-              'project_tasks',
-              t.toMap()
-                ..remove('id')
-                ..['project_id'] = projectId
-                ..['user_id'] = ids[t.userId]);
+        final old = data.project.id;
+        var projectId = present[data.project.name.toLowerCase()];
+        if (projectId == null) {
+          projectId = await txn.insert(
+              'projects', data.project.toMap()..remove('id'));
+          for (final t in data.tasks) {
+            await txn.insert(
+                'project_tasks',
+                t.toMap()
+                  ..remove('id')
+                  ..['project_id'] = projectId
+                  ..['user_id'] = ids[t.userId]);
+          }
         }
+        if (old != null) projectIds[old] = projectId;
+      }
+      for (final old in backup.sessions) {
+        final s = WorkSession(
+            userId: ids[old.userId]!,
+            date: old.date,
+            login: old.login,
+            logout: old.logout,
+            notes: old.notes,
+            ratePaise: old.ratePaise,
+            projectId: projectIds[old.projectId],
+            task: old.task);
+        if (!replace && await _conflict(txn, s) != null) {
+          skipped++;
+          continue;
+        }
+        await txn.insert('sessions', s.toMap());
+        added++;
       }
       return RestoreResult(added, skipped);
     });

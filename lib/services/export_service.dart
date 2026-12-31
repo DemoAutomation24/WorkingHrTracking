@@ -119,27 +119,30 @@ String salaryCsv(
 num _money(int paise) => paise / 100;
 
 String projectCsv(List<ProjectData> projects) => _csv([
-      ['Project', 'Client', 'Date', 'Task', 'Employee', 'Hours',
-        'Rate per hour', 'Cost'],
+      ['Project', 'Client', 'Date', 'Task', 'Employee', 'Hours', 'Cost',
+        'Source'],
       for (final p in projects) ...[
-        for (final t in p.tasks)
+        for (final e in p.labour)
           [
             p.project.name,
             p.project.client,
-            t.date,
-            t.name,
-            t.userName,
-            t.isExpense ? '' : hoursText(t.minutes),
-            t.isExpense ? '' : amountText(t.ratePaise),
-            amountText(t.costPaise),
+            e.date,
+            e.task,
+            e.who,
+            hms(e.seconds),
+            amountText(e.costPaise),
+            e.fromLogin ? 'Login' : 'Added by hand',
           ],
-        [p.project.name, '', '', 'TOTAL', '', hoursText(p.minutes), '',
-          amountText(p.costPaise)],
+        for (final t in p.tasks.where((t) => t.isExpense))
+          [p.project.name, p.project.client, t.date, t.name, '', '',
+            amountText(t.costPaise), 'Material / other'],
+        [p.project.name, '', '', 'TOTAL', '', hms(p.seconds),
+          amountText(p.costPaise), ''],
       ],
     ]);
 
 const _appId = 'work_hours';
-const _backupVersion = 3;
+const _backupVersion = 4;
 
 String encodeBackup(Backup b, DateTime now) =>
     const JsonEncoder.withIndent('  ').convert({
@@ -165,7 +168,7 @@ String encodeBackup(Backup b, DateTime now) =>
       ],
     });
 
-/// Reads version 1 to 3 backups. Throws [FormatException] before anything
+/// Reads version 1 to 4 backups. Throws [FormatException] before anything
 /// touches the database.
 Backup decodeBackup(String text) {
   const bad = FormatException('The backup contains a damaged entry.');

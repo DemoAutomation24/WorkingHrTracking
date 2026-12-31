@@ -8,6 +8,7 @@ import 'screens/projects_screen.dart';
 import 'screens/reports_screen.dart';
 import 'screens/settings_sheet.dart';
 import 'state/app_state.dart';
+import 'theme.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -22,19 +23,13 @@ void main() {
 class WorkHoursApp extends StatelessWidget {
   const WorkHoursApp({super.key});
 
-  ThemeData _theme(Brightness brightness) => ThemeData(
-        useMaterial3: true,
-        colorScheme: ColorScheme.fromSeed(
-            seedColor: const Color(0xFF00696D), brightness: brightness),
-      );
-
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'Work Hours',
       debugShowCheckedModeBanner: false,
-      theme: _theme(Brightness.light),
-      darkTheme: _theme(Brightness.dark),
+      theme: appTheme(Brightness.light),
+      darkTheme: appTheme(Brightness.dark),
       themeMode: context.select<AppState, ThemeMode>((s) => s.themeMode),
       home: const AppShell(),
     );

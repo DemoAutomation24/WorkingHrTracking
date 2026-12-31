@@ -147,6 +147,10 @@ class _SettingsSheet extends StatelessWidget {
                 _restore(state);
               },
             ),
+            const Padding(
+              padding: EdgeInsets.all(12),
+              child: Text('Work Hours version 1.3.2'),
+            ),
           ],
         ),
       ),

@@ -25,6 +25,8 @@ class _SessionEditorState extends State<SessionEditor> {
   late bool _running;
   late int _userId;
   late String _rate;
+  int? _projectId;
+  late String _task;
   int _rateVersion = 0;
   late final TextEditingController _notes;
   bool _saving = false;
@@ -41,6 +43,8 @@ class _SessionEditorState extends State<SessionEditor> {
     final state = context.read<AppState>();
     _userId = s?.userId ?? state.userId;
     _rate = amountText(s?.ratePaise ?? _rateOf(state, _userId));
+    _projectId = s?.projectId;
+    _task = s?.task ?? '';
     _notes = TextEditingController(text: s?.notes ?? '');
   }
 
@@ -123,6 +127,8 @@ class _SessionEditorState extends State<SessionEditor> {
       id: old?.id,
       userId: _userId,
       ratePaise: rate,
+      projectId: _projectId,
+      task: _task.trim(),
       // An unchanged login keeps its original date, even after a time-zone move.
       date: old != null && old.login == _login ? old.date : dayKey(_login),
       login: _login,
@@ -188,6 +194,19 @@ class _SessionEditorState extends State<SessionEditor> {
             child: field('Hourly rate (₹)', _rate, (v) => _rate = v,
                 number: true),
           ),
+          DropdownButton<int>(
+            isExpanded: true,
+            value: _projectId ?? 0,
+            items: [
+              const DropdownMenuItem(
+                  value: 0, child: Text('General (no project)')),
+              for (final p in context.read<AppState>().projects)
+                DropdownMenuItem(
+                    value: p.project.id!, child: Text(p.project.name)),
+            ],
+            onChanged: (v) => setState(() => _projectId = v == 0 ? null : v),
+          ),
+          field('Task', _task, (v) => _task = v),
           const SizedBox(height: 16),
           _row('Login', _login, _changeLoginDate, () async {
             final t = await _pickTime(_login);

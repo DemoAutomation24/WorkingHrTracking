@@ -134,6 +134,9 @@ class SessionTile extends StatelessWidget {
       title: Text('${clock(s.login)} - $end'),
       subtitle: Text([
         if (showUser) context.read<AppState>().names[s.userId] ?? '',
+        if (s.projectId != null)
+          context.read<AppState>().projectNames[s.projectId] ?? '',
+        if (s.task.isNotEmpty) s.task,
         s.isOpen ? 'In progress' : hm(s.durationSeconds!),
         if (s.notes.isNotEmpty) s.notes,
       ].join('  •  ')),
@@ -156,9 +159,10 @@ class StatCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     return Expanded(
-      child: Card.filled(
+      child: Card(
+        margin: const EdgeInsets.all(4),
         child: Padding(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.all(14),
           child: Column(children: [
             FittedBox(child: Text(value, style: text.titleLarge)),
             const SizedBox(height: 4),

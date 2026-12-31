@@ -3,6 +3,7 @@ import 'package:sqflite/sqflite.dart';
 import '../models/adjustment.dart';
 import '../models/backup.dart';
 import '../models/project.dart';
+import '../services/payroll_service.dart';
 import 'database_helper.dart';
 
 /// Ledger, overtime and project queries.
@@ -40,16 +41,34 @@ extension BusinessQueries on DatabaseHelper {
     await setSetting('ot_percent', '${o.percent}');
   }
 
-  /// Newest first, each with its lines in the order they were added.
-  Future<List<ProjectData>> projects() async {
+  /// Newest first. Actual labour comes from Login/Logout entries, costed the
+  /// same way as salary (including overtime); running ones count up to [now].
+  Future<List<ProjectData>> projects({DateTime? now}) async {
+    final at = now ?? DateTime.now();
     final db = await database;
     final projects = await db.query('projects', orderBy: 'completed, id DESC');
     final tasks = (await db.query('project_tasks', orderBy: 'id'))
         .map(ProjectTask.fromMap)
         .toList();
+    final names = {for (final u in await users()) u.id: u.name};
+    final logged = <int, List<WorkEntry>>{};
+    for (final pay in sessionPay(await allSessions(), await overtime(),
+        now: at)) {
+      final s = pay.session;
+      if (s.projectId == null) continue;
+      logged.putIfAbsent(s.projectId!, () => []).add(WorkEntry(
+          date: s.date,
+          start: s.login,
+          who: names[s.userId] ?? '',
+          task: s.task,
+          seconds: pay.seconds,
+          costPaise: pay.paise,
+          running: s.isOpen));
+    }
     return [
       for (final p in projects.map(Project.fromMap))
-        ProjectData(p, tasks.where((t) => t.projectId == p.id).toList())
+        ProjectData(p, tasks.where((t) => t.projectId == p.id).toList(),
+            logged[p.id] ?? [])
     ];
   }
 
@@ -105,6 +124,9 @@ extension BusinessQueries on DatabaseHelper {
     final db = await database;
     await db.transaction((txn) async {
       await txn.delete('project_tasks',
+          where: 'project_id = ?', whereArgs: [id]);
+      // Hours stay for salary; they just stop belonging to a project.
+      await txn.update('sessions', {'project_id': null},
           where: 'project_id = ?', whereArgs: [id]);
       await txn.delete('projects', where: 'id = ?', whereArgs: [id]);
     });

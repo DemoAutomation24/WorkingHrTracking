@@ -10,6 +10,7 @@ import '../state/app_state.dart';
 import '../utils/format.dart';
 import '../utils/money.dart';
 import '../widgets/common.dart';
+import '../widgets/project_widgets.dart';
 import 'projects_screen.dart';
 
 /// Add or edit one costed line.
@@ -145,7 +146,7 @@ class ProjectDetailScreen extends StatelessWidget {
         }
       case 'delete':
         final ok = await confirm(context, 'Delete ${p.name}?',
-            'All its lines are erased.', 'Delete');
+            'Its lines are erased. Logged hours stay in salary but leave the project.', 'Delete');
         if (!ok || !context.mounted) return;
         Navigator.pop(context);
         await state.change(() => state.db.deleteProject(p.id!));
@@ -156,13 +157,34 @@ class ProjectDetailScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = context.read<AppState>();
     return Loader<List<ProjectData>>(
-      load: state.db.projects,
+      load: () => state.db.projects(),
       builder: (context, projects) {
         final match = projects.where((p) => p.project.id == projectId);
         if (match.isEmpty) return const Scaffold();
         final data = match.first;
         final p = data.project;
-        final left = p.budgetPaise - data.costPaise;
+        final theme = Theme.of(context);
+        final colors = theme.colorScheme;
+        final over = data.overBudgetPaise;
+        final profit = data.profitPaise;
+        final byPerson = <String, (int, int)>{};
+        for (final e in data.labour) {
+          final (seconds, cost) = byPerson[e.who] ?? (0, 0);
+          byPerson[e.who] = (seconds + e.seconds, cost + e.costPaise);
+        }
+        Widget line(String label, String value, {bool bad = false}) => Padding(
+              padding: const EdgeInsets.symmetric(vertical: 3),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(label),
+                  Text(value,
+                      style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          color: bad ? colors.error : null)),
+                ],
+              ),
+            );
         return Scaffold(
           appBar: AppBar(
             title: Text(p.name),
@@ -184,26 +206,76 @@ class ProjectDetailScreen extends StatelessWidget {
             label: const Text('Add line'),
           ),
           body: ListView(
-            padding: const EdgeInsets.fromLTRB(12, 12, 12, 88),
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 88),
             children: [
-              Row(children: [
-                StatCard('Total project cost', rupees(data.costPaise)),
-                StatCard('Labour', rupees(data.labourPaise)),
-                StatCard('Material / other', rupees(data.expensePaise)),
-              ]),
-              if (p.budgetPaise > 0)
-                ListTile(
-                  title: Text('Budget ${rupees(p.budgetPaise)}'),
-                  subtitle: LinearProgressIndicator(
-                      value: (data.costPaise / p.budgetPaise)
-                          .clamp(0.0, 1.0)),
-                  trailing: Text(
-                    left >= 0 ? '${rupees(left)} left' : '${rupees(-left)} over',
-                    style: left >= 0
-                        ? null
-                        : TextStyle(
-                            color: Theme.of(context).colorScheme.error),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text('Total project cost'),
+                          HealthChip(data.health),
+                        ],
+                      ),
+                      Text(rupees(data.costPaise),
+                          style: theme.textTheme.displaySmall),
+                      const SizedBox(height: 8),
+                      EstimateBar(data),
+                      const Divider(height: 24),
+                      line('Labour', rupees(data.labourPaise)),
+                      line('Material / other', rupees(data.expensePaise)),
+                      if (p.budgetPaise > 0)
+                        line('Estimated cost', rupees(p.budgetPaise)),
+                      if (over != null)
+                        line(
+                            over > 0 ? 'Over estimated cost' : 'Under estimate',
+                            rupees(over.abs()),
+                            bad: over > 0),
+                      if (data.extraSeconds > 0) ...[
+                        line('Extra hours', hm(data.extraSeconds), bad: true),
+                        line('Cost of extra hours',
+                            rupees(data.extraCostPaise),
+                            bad: true),
+                      ],
+                      if (profit != null) ...[
+                        line('Quoted to client', rupees(p.quotePaise)),
+                        line(profit >= 0 ? 'Profit' : 'LOSS',
+                            rupees(profit.abs()),
+                            bad: profit < 0),
+                      ],
+                    ],
                   ),
+                ),
+              ),
+              if (byPerson.isNotEmpty)
+                const ListTile(title: Text('By employee')),
+              for (final e in byPerson.entries)
+                ListTile(
+                  leading: const Icon(Icons.person_outline),
+                  title: Text(e.key.isEmpty ? 'Unassigned' : e.key),
+                  subtitle: Text(hm(e.value.$1)),
+                  trailing: Text(rupees(e.value.$2)),
+                ),
+              if (data.logged.isNotEmpty)
+                const ListTile(title: Text('From Login / Logout')),
+              for (final e in data.logged.reversed)
+                ListTile(
+                  leading: Icon(e.running ? Icons.play_circle : Icons.login),
+                  title: Text(
+                      '${e.task.isEmpty ? 'General' : e.task} (${e.who})'),
+                  subtitle: Text('${prettyDate(parseDayKey(e.date))}  •  '
+                      '${hm(e.seconds)}${e.running ? ', running' : ''}'),
+                  trailing: Text(rupees(e.costPaise)),
+                ),
+              if (data.tasks.isNotEmpty)
+                const ListTile(
+                  title: Text('Added by hand'),
+                  subtitle: Text(
+                      'Do not repeat hours already logged with Login.'),
                 ),
               for (final t in data.tasks)
                 ListTile(

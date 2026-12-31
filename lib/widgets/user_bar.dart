@@ -17,7 +17,13 @@ class UserBar extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Row(children: [
-        const Icon(Icons.person_outline),
+        CircleAvatar(
+          child: state.allUsers && includeAll
+              ? const Icon(Icons.groups)
+              : Text(String.fromCharCode(
+                      (state.names[state.userId] ?? '?').runes.first)
+                  .toUpperCase()),
+        ),
         const SizedBox(width: 12),
         Expanded(
           child: DropdownButton<int>(

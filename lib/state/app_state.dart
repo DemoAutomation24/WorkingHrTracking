@@ -1,9 +1,11 @@
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../data/business_queries.dart';
 import '../data/database_helper.dart';
 import '../models/app_user.dart';
 import '../models/backup.dart';
+import '../models/project.dart';
 import '../models/work_session.dart';
 import '../utils/format.dart';
 
@@ -19,6 +21,10 @@ class AppState extends ChangeNotifier {
   String? loadError;
   bool busy = false;
   WorkSession? active;
+
+  List<ProjectData> projects = [];
+  Map<int, String> get projectNames =>
+      {for (final p in projects) p.project.id!: p.project.name};
 
   List<AppUser> users = const [defaultUser];
   int userId = defaultUser.id; // who is punching in / out
@@ -58,6 +64,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> _refresh() async {
     users = await db.users();
+    projects = await db.projects();
     if (!users.any((u) => u.id == userId)) userId = users.first.id;
     active = await db.openSession(userId);
     shiftDate = active?.date ?? dayKey(DateTime.now());
@@ -100,8 +107,11 @@ class AppState extends ChangeNotifier {
   Future<String?> change(Future<void> Function() action) => _write(action);
   Future<String?> deleteUser(int id) => _write(() => db.deleteUser(id));
 
-  Future<String?> punchIn() =>
-      _punch((now) => db.punchIn(now, userId: userId));
+  Future<String?> punchIn(int? projectId, String task) => _punch((now) =>
+      db.punchIn(now, userId: userId, projectId: projectId, task: task));
+  Future<String?> switchTask(int? projectId, String task) => _write(() => db
+      .switchTask(DateTime.now(),
+          userId: userId, projectId: projectId, task: task));
   Future<String?> punchOut() =>
       _punch((now) => db.punchOut(now, userId: userId));
 

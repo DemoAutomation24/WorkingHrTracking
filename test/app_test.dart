@@ -179,6 +179,38 @@ void main() {
     expect(rupees(12345678), '₹1,23,456.78');
   });
 
+  test('logged hours drive project overrun and loss', () async {
+    await db.updateUser(1, 'A', 20000);
+    final b = await db.addUser('B', ratePaise: 50000);
+    final c = await db.addUser('C', ratePaise: 100000);
+    await db.saveProject(
+        Project(name: 'HZL', estMinutes: 14 * 60, quotePaise: 1000000));
+    final id = (await db.projects()).single.project.id!;
+    var hour = 9;
+    for (final (user, hours) in [(1, 3), (b, 5), (c, 8)]) {
+      final start = DateTime(2026, 3, 1, hour++);
+      await db.punchIn(start, userId: user, projectId: id, task: 'SCADA');
+      await db.punchOut(start.add(Duration(hours: hours)), userId: user);
+    }
+    final data = (await db.projects()).single;
+    expect(data.seconds, 16 * 3600);
+    expect(data.extraSeconds, 2 * 3600);
+    expect(data.extraCostPaise, 200000);
+    expect(data.costPaise, 1110000);
+    expect(data.profitPaise, -110000);
+    expect(data.health, ProjectHealth.over);
+  });
+
+  test('switching task splits time without a gap', () async {
+    final t = DateTime(2026, 3, 1, 9);
+    await db.punchIn(t, task: 'Wiring');
+    await db.switchTask(t.add(const Duration(hours: 2)), task: 'SCADA');
+    await db.punchOut(t.add(const Duration(hours: 5)));
+    final list = await db.allSessions();
+    expect([for (final s in list) s.durationSeconds], [7200, 10800]);
+    expect([for (final s in list) s.task], ['Wiring', 'SCADA']);
+  });
+
   test('CSV escaping', () {
     expect(csvCell('a,b'), '"a,b"');
     expect(csvCell('=1+1'), "'=1+1");

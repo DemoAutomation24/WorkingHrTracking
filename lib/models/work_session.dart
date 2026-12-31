@@ -13,6 +13,8 @@ class WorkSession {
     this.logout,
     this.notes = '',
     this.ratePaise = 0,
+    this.projectId,
+    this.task = '',
   });
 
   final int? id;
@@ -22,6 +24,8 @@ class WorkSession {
   final DateTime? logout; // null while the session is running
   final String notes;
   final int ratePaise; // hourly rate fixed at the time of this entry
+  final int? projectId; // null = general work
+  final String task;
 
   bool get isOpen => logout == null;
 
@@ -44,6 +48,8 @@ class WorkSession {
         'duration_seconds': durationSeconds,
         'notes': notes,
         'rate_paise': ratePaise,
+        'project_id': projectId,
+        'task': task,
       };
 
   factory WorkSession.fromMap(Map<String, Object?> m) => WorkSession(
@@ -56,5 +62,7 @@ class WorkSession {
             : DateTime.fromMillisecondsSinceEpoch(m['logout_ts'] as int),
         notes: (m['notes'] as String?) ?? '',
         ratePaise: (m['rate_paise'] as int?) ?? 0,
+        projectId: m['project_id'] as int?,
+        task: (m['task'] as String?) ?? '',
       );
 }

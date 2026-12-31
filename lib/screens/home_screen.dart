@@ -6,6 +6,8 @@ import 'package:provider/provider.dart';
 import '../state/app_state.dart';
 import '../utils/format.dart';
 import '../widgets/common.dart';
+import '../widgets/project_widgets.dart';
+import '../widgets/punch_sheet.dart';
 import '../widgets/user_bar.dart';
 import 'session_editor.dart';
 
@@ -21,16 +23,15 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
-    // Only repaints. Elapsed time is always "now - stored login time", so a
-    // killed or sleeping app never drifts.
-    _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
+    // Elapsed time is always "now - stored login time", so it never drifts.
+    _ticker = Timer.periodic(const Duration(seconds: 1), (t) {
       if (!mounted) return;
       final state = context.read<AppState>();
-      if (state.active == null &&
-          !state.busy &&
-          state.shiftDate != dayKey(DateTime.now())) {
-        state.load(); // midnight passed while the app was open
-      }
+      final newDay =
+          state.active == null && state.shiftDate != dayKey(DateTime.now());
+      // Once a minute, refresh the running project's totals.
+      final minute = state.active?.projectId != null && t.tick % 60 == 0;
+      if (!state.busy && (newDay || minute)) state.load();
       setState(() {});
     });
   }
@@ -41,8 +42,25 @@ class _HomeScreenState extends State<HomeScreen> {
     super.dispose();
   }
 
-  Future<void> _punch(Future<String?> Function() action) async {
-    final error = await action();
+  Future<void> _start({required bool switching}) async {
+    final state = context.read<AppState>();
+    final userId = state.userId;
+    var choice = (projectId: null as int?, task: '');
+    if (switching || state.projects.any((p) => !p.project.completed)) {
+      final picked = await pickWork(
+          context, state.projects, switching ? 'Switch to' : 'Start work on');
+      // Give up if dismissed, or if someone else was selected meanwhile.
+      if (picked == null || !mounted || state.userId != userId) return;
+      choice = picked;
+    }
+    final error = switching
+        ? await state.switchTask(choice.projectId, choice.task)
+        : await state.punchIn(choice.projectId, choice.task);
+    if (error != null && mounted) showMessage(context, error);
+  }
+
+  Future<void> _stop() async {
+    final error = await context.read<AppState>().punchOut();
     if (error != null && mounted) showMessage(context, error);
   }
 
@@ -54,44 +72,119 @@ class _HomeScreenState extends State<HomeScreen> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final elapsed = active?.elapsedSeconds(now) ?? 0;
+    final shift = parseDayKey(state.shiftDate);
     int totalFor(String prefix) => state.yearSessions
         .where((s) => s.date.startsWith(prefix))
         .fold<int>(0, (sum, s) => sum + s.elapsedSeconds(now));
-    final shift = parseDayKey(state.shiftDate);
+
+    final working = active != null;
+    final onColor = working ? Colors.white : colors.onSurface;
+    final matches =
+        state.projects.where((p) => p.project.id == active?.projectId);
+    final project = matches.isEmpty ? null : matches.first;
+    final what = [
+      if (project != null) project.project.name,
+      if (active != null && active.task.isNotEmpty) active.task,
+    ].join('  •  ');
 
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
       children: [
         const UserBar(),
-        const SizedBox(height: 8),
-        Card.filled(
-          color: active != null
-              ? colors.primaryContainer
-              : colors.surfaceContainerHighest,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 32, horizontal: 16),
-            child: Column(
-              children: [
-                Text(active != null ? 'WORKING' : 'LOGGED OUT',
-                    style: theme.textTheme.labelLarge),
-                const SizedBox(height: 8),
-                FittedBox(
-                  child: Text(
-                    hms(elapsed),
-                    style: theme.textTheme.displayLarge?.copyWith(
-                        fontFeatures: const [FontFeature.tabularFigures()]),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(active == null
-                    ? 'Tap Login to start'
-                    : 'Since ${clock(active.login)}, '
-                        '${prettyDate(active.login)}'),
-              ],
+        const SizedBox(height: 12),
+        AnimatedContainer(
+          duration: const Duration(milliseconds: 300),
+          padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 20),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(28),
+            color: working ? null : colors.surfaceContainerHigh,
+            gradient: working
+                ? const LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [Color(0xFF3949AB), Color(0xFF00796B)])
+                : null,
+          ),
+          child: Column(children: [
+            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              Icon(Icons.circle,
+                  size: 10,
+                  color: working ? const Color(0xFF69F0AE) : colors.outline),
+              const SizedBox(width: 8),
+              Text(working ? 'Working' : 'Logged out',
+                  style: theme.textTheme.titleSmall
+                      ?.copyWith(color: onColor)),
+            ]),
+            const SizedBox(height: 8),
+            FittedBox(
+              child: Text(hms(elapsed),
+                  style: theme.textTheme.displayLarge?.copyWith(
+                      color: onColor,
+                      fontWeight: FontWeight.w700,
+                      fontFeatures: const [FontFeature.tabularFigures()])),
+            ),
+            const SizedBox(height: 8),
+            Text(
+                active != null
+                    ? '${what.isEmpty ? 'General work' : what}\n'
+                        'Since ${clock(active.login)}'
+                    : 'Tap Login to start',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: onColor)),
+          ]),
+        ),
+        const SizedBox(height: 12),
+        Row(children: [
+          Expanded(
+            child: FilledButton.icon(
+              style: FilledButton.styleFrom(
+                minimumSize: const Size.fromHeight(64),
+                backgroundColor: working ? colors.error : null,
+                foregroundColor: working ? colors.onError : null,
+              ),
+              onPressed: state.busy
+                  ? null
+                  : working
+                      ? _stop
+                      : () => _start(switching: false),
+              icon: Icon(working ? Icons.stop : Icons.play_arrow),
+              label: Text(working ? 'Logout' : 'Login'),
             ),
           ),
-        ),
-        if (active != null && elapsed > 16 * 3600)
+          if (working) ...[
+            const SizedBox(width: 12),
+            Expanded(
+              child: OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                    minimumSize: const Size.fromHeight(64)),
+                onPressed:
+                    state.busy ? null : () => _start(switching: true),
+                icon: const Icon(Icons.swap_horiz),
+                label: const Text('Switch task'),
+              ),
+            ),
+          ],
+        ]),
+        if (project != null)
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(children: [
+                    Expanded(
+                        child: Text(project.project.name,
+                            style: theme.textTheme.titleMedium)),
+                    HealthChip(project.health),
+                  ]),
+                  const SizedBox(height: 10),
+                  EstimateBar(project),
+                ],
+              ),
+            ),
+          ),
+        if (working && elapsed > 16 * 3600)
           Card(
             color: colors.errorContainer,
             child: ListTile(
@@ -101,54 +194,23 @@ class _HomeScreenState extends State<HomeScreen> {
               onTap: () => openEditor(context, session: active),
             ),
           ),
-        const SizedBox(height: 16),
-        Row(
-          children: [
-            Expanded(
-              child: FilledButton.icon(
-                style: FilledButton.styleFrom(
-                    minimumSize: const Size.fromHeight(72)),
-                onPressed: active == null && !state.busy
-                    ? () => _punch(state.punchIn)
-                    : null,
-                icon: const Icon(Icons.login),
-                label: const Text('Login'),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: FilledButton.icon(
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size.fromHeight(72),
-                  backgroundColor: colors.error,
-                  foregroundColor: colors.onError,
-                ),
-                onPressed: active != null && !state.busy
-                    ? () => _punch(state.punchOut)
-                    : null,
-                icon: const Icon(Icons.logout),
-                label: const Text('Logout'),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 24),
+        const SizedBox(height: 8),
         Row(children: [
-          StatCard(state.shiftDate == dayKey(now) ? 'Today' : 'This shift day',
+          StatCard(state.shiftDate == dayKey(now) ? 'Today' : 'Shift day',
               hm(totalFor(state.shiftDate))),
-          StatCard('${monthName(shift.month)} total',
+          StatCard(monthName(shift.month),
               hm(totalFor(state.shiftDate.substring(0, 7)))),
-          StatCard('${shift.year} total',
+          StatCard('${shift.year}',
               hm(totalFor(state.shiftDate.substring(0, 4)))),
         ]),
         const SizedBox(height: 16),
         Text(prettyDate(shift), style: theme.textTheme.titleMedium),
         if (state.shiftSessions.isEmpty)
           const Padding(
-            padding: EdgeInsets.symmetric(vertical: 16),
-            child: Text('No sessions yet.'),
+            padding: EdgeInsets.symmetric(vertical: 24),
+            child: Text('No sessions yet.', textAlign: TextAlign.center),
           ),
-        for (final s in state.shiftSessions) SessionTile(s),
+        for (final s in state.shiftSessions) Card(child: SessionTile(s)),
       ],
     );
   }
