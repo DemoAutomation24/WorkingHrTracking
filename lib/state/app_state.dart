@@ -2,6 +2,8 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../data/database_helper.dart';
+import '../models/app_user.dart';
+import '../models/backup.dart';
 import '../models/work_session.dart';
 import '../utils/format.dart';
 
@@ -18,8 +20,18 @@ class AppState extends ChangeNotifier {
   bool busy = false;
   WorkSession? active;
 
-  /// Sessions of the running shift's date, or of today when logged out.
-  List<WorkSession> shiftSessions = [];
+  List<AppUser> users = const [defaultUser];
+  int userId = defaultUser.id; // who is punching in / out
+  bool allUsers = false; // History and Reports show everyone
+
+  /// Null means everyone.
+  int? get viewUserId => allUsers ? null : userId;
+  Map<int, String> get names => {for (final u in users) u.id: u.name};
+
+  /// This user's entries for the year of [shiftDate], for the Home totals.
+  List<WorkSession> yearSessions = [];
+  List<WorkSession> get shiftSessions =>
+      yearSessions.where((s) => s.date == shiftDate).toList();
   String shiftDate = dayKey(DateTime.now());
 
   ThemeMode themeMode = ThemeMode.system;
@@ -34,6 +46,7 @@ class AppState extends ChangeNotifier {
       final theme = await db.getSetting('theme');
       themeMode = ThemeMode.values.firstWhere((m) => m.name == theme,
           orElse: () => ThemeMode.system);
+      userId = int.tryParse(await db.getSetting('user') ?? '') ?? userId;
       await _refresh();
       loadError = null;
     } catch (e) {
@@ -44,13 +57,53 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> _refresh() async {
-    active = await db.openSession();
+    users = await db.users();
+    if (!users.any((u) => u.id == userId)) userId = users.first.id;
+    active = await db.openSession(userId);
     shiftDate = active?.date ?? dayKey(DateTime.now());
-    shiftSessions = await db.sessionsBetween(shiftDate, shiftDate);
+    final year = shiftDate.substring(0, 4);
+    yearSessions = await db.sessionsBetween('$year-01-01', '$year-12-31',
+        userId: userId);
   }
 
-  Future<String?> punchIn() => _punch(db.punchIn);
-  Future<String?> punchOut() => _punch(db.punchOut);
+  /// Switches who is shown; null selects "All users" for History and Reports.
+  Future<void> selectUser(int? id) async {
+    if (id == null) {
+      allUsers = true;
+      revision++;
+      notifyListeners();
+      return;
+    }
+    await _write(() async {
+      userId = id;
+      allUsers = false;
+      _lastPunch = null;
+      await db.setSetting('user', '$id');
+    });
+  }
+
+  Future<String?> addUser(String name, int ratePaise) => _write(() async {
+        final id = await db.addUser(name, ratePaise: ratePaise);
+        await db.setSetting('user', '$id');
+        // List first, then selection: the drop-down needs both to match.
+        users = await db.users();
+        userId = id;
+        allUsers = false;
+        _lastPunch = null;
+      });
+  Future<String?> updateUser(int id, String name, int ratePaise,
+          {bool applyToPast = false}) =>
+      _write(() =>
+          db.updateUser(id, name, ratePaise, applyToPast: applyToPast));
+
+  /// Any other change; screens reload afterwards.
+  Future<String?> change(Future<void> Function() action) => _write(action);
+  Future<String?> deleteUser(int id) => _write(() => db.deleteUser(id));
+
+  Future<String?> punchIn() =>
+      _punch((now) => db.punchIn(now, userId: userId));
+  Future<String?> punchOut() =>
+      _punch((now) => db.punchOut(now, userId: userId));
 
   /// Ignores taps while a write is running or right after the previous punch.
   Future<String?> _punch(Future<void> Function(DateTime) action) async {
@@ -69,11 +122,10 @@ class AppState extends ChangeNotifier {
   Future<String?> saveSession(WorkSession s) => _write(() => db.save(s));
   Future<String?> deleteSession(int id) => _write(() => db.delete(id));
 
-  Future<String> restore(List<WorkSession> sessions,
-      {required bool replace}) async {
+  Future<String> restore(Backup backup, {required bool replace}) async {
     late RestoreResult r;
     final error = await _write(() async {
-      r = await db.restore(sessions, replace: replace);
+      r = await db.restore(backup, replace: replace);
     });
     return error ??
         'Restored ${r.added} sessions'

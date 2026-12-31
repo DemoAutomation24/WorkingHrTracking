@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../state/app_state.dart';
 import '../utils/format.dart';
 import '../widgets/common.dart';
+import '../widgets/user_bar.dart';
 import 'session_editor.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -53,12 +54,16 @@ class _HomeScreenState extends State<HomeScreen> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final elapsed = active?.elapsedSeconds(now) ?? 0;
-    final total = state.shiftSessions
+    int totalFor(String prefix) => state.yearSessions
+        .where((s) => s.date.startsWith(prefix))
         .fold<int>(0, (sum, s) => sum + s.elapsedSeconds(now));
+    final shift = parseDayKey(state.shiftDate);
 
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        const UserBar(),
+        const SizedBox(height: 8),
         Card.filled(
           color: active != null
               ? colors.primaryContainer
@@ -128,10 +133,16 @@ class _HomeScreenState extends State<HomeScreen> {
           ],
         ),
         const SizedBox(height: 24),
-        Text(
-          '${prettyDate(parseDayKey(state.shiftDate))}  •  ${hm(total)}',
-          style: theme.textTheme.titleMedium,
-        ),
+        Row(children: [
+          StatCard(state.shiftDate == dayKey(now) ? 'Today' : 'This shift day',
+              hm(totalFor(state.shiftDate))),
+          StatCard('${monthName(shift.month)} total',
+              hm(totalFor(state.shiftDate.substring(0, 7)))),
+          StatCard('${shift.year} total',
+              hm(totalFor(state.shiftDate.substring(0, 4)))),
+        ]),
+        const SizedBox(height: 16),
+        Text(prettyDate(shift), style: theme.textTheme.titleMedium),
         if (state.shiftSessions.isEmpty)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 16),

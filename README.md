@@ -46,6 +46,20 @@ Copy the APK to the phone, tap it, and allow "install unknown apps" when asked.
 | 5 | `lib/services/`, `lib/screens/settings_sheet.dart` | CSV, backup, restore, theme |
 | 6 | `test/app_test.dart` | Tests for the rules below |
 
+## Users and totals (version 1.1)
+- Pick who is punching from the drop-down on **Home**; add or rename users with the icon beside it. Each user has their own timer.
+- **History** and **Reports** can show one user or **All users**, by day, month or year. Tap the date to jump to any period.
+- Entries saved with version 1.0 belong to the user **Me**, which you can rename.
+- Users are labels, not logins: there are no passwords, so anyone holding the phone can see and edit all entries.
+
+## Payroll and projects (version 1.2)
+- **Pay rate:** set it per employee (icon beside the name on Home). Each entry remembers the rate at the time, so a raise does not change old salary. Tick **Also apply to past entries** to price hours logged before rates existed.
+- **Salary:** Reports > Salary. Balance = pay for hours + bonus - deductions - advances - payments.
+- **Overtime:** gear icon > Overtime pay. Off by default. Changing it recalculates past periods too. Check the threshold and rate that apply to your business.
+- **Projects:** Projects tab > New project > Add line. A line is labour (hours x rate) or material/other (fixed amount).
+- **Project hours are separate from attendance.** A project line never adds to anyone's salary.
+- There is **no PIN or password**. Anyone holding the phone can see and change pay data.
+
 ## How edge cases behave
 - **Double tap:** buttons disable while saving, taps within 2 seconds of a punch are ignored, and the database allows only one running session.
 - **App killed or phone restarted:** the login time is already saved; elapsed time is `now - login`.

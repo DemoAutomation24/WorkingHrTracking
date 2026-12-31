@@ -51,11 +51,14 @@ class _SessionsBuilderState extends State<SessionsBuilder> {
   @override
   Widget build(BuildContext context) {
     final revision = context.select<AppState, int>((s) => s.revision);
-    final key = '${widget.from}|${widget.to}|$revision';
+    final user = context.select<AppState, int?>((s) => s.viewUserId);
+    final key = '${widget.from}|${widget.to}|$user|$revision';
     if (key != _loadedFor) {
       _loadedFor = key;
-      _future =
-          context.read<AppState>().db.sessionsBetween(widget.from, widget.to);
+      _future = context
+          .read<AppState>()
+          .db
+          .sessionsBetween(widget.from, widget.to, userId: user);
     }
     return FutureBuilder<List<WorkSession>>(
       future: _future,
@@ -107,8 +110,9 @@ class PeriodBar extends StatelessWidget {
 }
 
 class SessionTile extends StatelessWidget {
-  const SessionTile(this.session, {super.key});
+  const SessionTile(this.session, {super.key, this.showUser = false});
   final WorkSession session;
+  final bool showUser;
 
   Future<void> _delete(BuildContext context) async {
     final state = context.read<AppState>();
@@ -129,6 +133,7 @@ class SessionTile extends StatelessWidget {
       leading: Icon(s.isOpen ? Icons.play_circle : Icons.schedule),
       title: Text('${clock(s.login)} - $end'),
       subtitle: Text([
+        if (showUser) context.read<AppState>().names[s.userId] ?? '',
         s.isOpen ? 'In progress' : hm(s.durationSeconds!),
         if (s.notes.isNotEmpty) s.notes,
       ].join('  •  ')),
@@ -164,3 +169,106 @@ class StatCard extends StatelessWidget {
     );
   }
 }
+
+/// Loads anything from the database and reloads after every change.
+class Loader<T> extends StatefulWidget {
+  const Loader(
+      {super.key, this.id = '', required this.load, required this.builder});
+
+  final String id; // change it when the query changes
+  final Future<T> Function() load;
+  final Widget Function(BuildContext, T) builder;
+
+  @override
+  State<Loader<T>> createState() => _LoaderState<T>();
+}
+
+class _LoaderState<T> extends State<Loader<T>> {
+  Future<T>? _future;
+  String? _loadedFor;
+
+  @override
+  Widget build(BuildContext context) {
+    final revision = context.select<AppState, int>((s) => s.revision);
+    final key = '${widget.id}|$revision';
+    if (key != _loadedFor) {
+      _loadedFor = key;
+      _future = widget.load();
+    }
+    return FutureBuilder<T>(
+      future: _future,
+      builder: (context, snap) {
+        if (snap.hasError) {
+          return Center(child: Text('Could not load: ${snap.error}'));
+        }
+        final data = snap.data;
+        if (data == null) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        return widget.builder(context, data);
+      },
+    );
+  }
+}
+
+/// A form in a dialog. [onSave] returns an error message, or null to close.
+Future<void> showForm(
+  BuildContext context, {
+  required String title,
+  required List<Widget> Function(StateSetter) fields,
+  required Future<String?> Function() onSave,
+}) async {
+  String? error;
+  var saving = false;
+  await showDialog<void>(
+    context: context,
+    builder: (c) => StatefulBuilder(
+      builder: (c, setState) => AlertDialog(
+        title: Text(title),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            ...fields(setState),
+            if (error != null)
+              Text(error!,
+                  style: TextStyle(color: Theme.of(c).colorScheme.error)),
+          ]),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(c), child: const Text('Cancel')),
+          FilledButton(
+            onPressed: saving
+                ? null
+                : () async {
+                    setState(() => saving = true);
+                    final result = await onSave();
+                    if (!c.mounted) return;
+                    if (result == null) {
+                      Navigator.pop(c);
+                    } else {
+                      setState(() {
+                        error = result;
+                        saving = false;
+                      });
+                    }
+                  },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+/// Text input used inside [showForm].
+Widget field(String label, String initial, ValueChanged<String> onChanged,
+        {bool number = false, String? hint}) =>
+    TextFormField(
+      initialValue: initial,
+      onChanged: onChanged,
+      keyboardType: number
+          ? const TextInputType.numberWithOptions(decimal: true)
+          : TextInputType.text,
+      textCapitalization: TextCapitalization.sentences,
+      decoration: InputDecoration(labelText: label, helperText: hint),
+    );

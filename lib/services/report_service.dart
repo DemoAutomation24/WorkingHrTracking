@@ -40,3 +40,12 @@ List<PeriodSummary> monthsOfYear(List<WorkSession> sessions) => [
             .where((s) => int.parse(s.date.substring(5, 7)) == m)
             .toList())
     ];
+
+/// Totals for each user id found in [sessions].
+Map<int, PeriodSummary> byUser(List<WorkSession> sessions) {
+  final map = <int, List<WorkSession>>{};
+  for (final s in sessions) {
+    map.putIfAbsent(s.userId, () => []).add(s);
+  }
+  return map.map((id, list) => MapEntry(id, PeriodSummary(list)));
+}

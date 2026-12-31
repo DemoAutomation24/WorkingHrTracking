@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../models/work_session.dart';
 import '../state/app_state.dart';
 import '../utils/format.dart';
+import '../utils/money.dart';
 import '../widgets/common.dart';
 
 /// Add (session == null) or edit an entry.
@@ -22,6 +23,9 @@ class _SessionEditorState extends State<SessionEditor> {
   late DateTime _login;
   late DateTime _logout;
   late bool _running;
+  late int _userId;
+  late String _rate;
+  int _rateVersion = 0;
   late final TextEditingController _notes;
   bool _saving = false;
 
@@ -34,6 +38,9 @@ class _SessionEditorState extends State<SessionEditor> {
     _login = s?.login ?? minute.subtract(const Duration(hours: 1));
     _logout = s?.logout ?? minute;
     _running = s != null && s.isOpen;
+    final state = context.read<AppState>();
+    _userId = s?.userId ?? state.userId;
+    _rate = amountText(s?.ratePaise ?? _rateOf(state, _userId));
     _notes = TextEditingController(text: s?.notes ?? '');
   }
 
@@ -42,6 +49,9 @@ class _SessionEditorState extends State<SessionEditor> {
     _notes.dispose();
     super.dispose();
   }
+
+  int _rateOf(AppState state, int id) =>
+      state.users.firstWhere((u) => u.id == id).ratePaise;
 
   Future<DateTime?> _pickDate(DateTime current) async {
     final first = DateTime(2000);
@@ -103,9 +113,16 @@ class _SessionEditorState extends State<SessionEditor> {
           'This entry is ${hm(_logout.difference(_login).inSeconds)}.', 'Save');
       if (!ok || !mounted) return;
     }
+    final rate = parseRupees(_rate);
+    if (rate == null) {
+      showMessage(context, 'Enter a valid hourly rate.');
+      return;
+    }
     setState(() => _saving = true);
     final error = await state.saveSession(WorkSession(
       id: old?.id,
+      userId: _userId,
+      ratePaise: rate,
       // An unchanged login keeps its original date, even after a time-zone move.
       date: old != null && old.login == _login ? old.date : dayKey(_login),
       login: _login,
@@ -152,6 +169,26 @@ class _SessionEditorState extends State<SessionEditor> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          Text('Employee', style: Theme.of(context).textTheme.titleSmall),
+          DropdownButton<int>(
+            isExpanded: true,
+            value: _userId,
+            items: [
+              for (final u in context.read<AppState>().users)
+                DropdownMenuItem(value: u.id, child: Text(u.name)),
+            ],
+            onChanged: (v) => setState(() {
+              _userId = v!;
+              _rate = amountText(_rateOf(context.read<AppState>(), v));
+              _rateVersion++;
+            }),
+          ),
+          KeyedSubtree(
+            key: ValueKey(_rateVersion),
+            child: field('Hourly rate (₹)', _rate, (v) => _rate = v,
+                number: true),
+          ),
+          const SizedBox(height: 16),
           _row('Login', _login, _changeLoginDate, () async {
             final t = await _pickTime(_login);
             if (t != null && mounted) setState(() => _login = t);

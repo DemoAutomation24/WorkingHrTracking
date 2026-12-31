@@ -1,10 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../data/business_queries.dart';
+import '../models/backup.dart';
 import '../services/export_service.dart';
 import '../services/file_service.dart';
 import '../state/app_state.dart';
 import '../utils/format.dart';
+import '../utils/money.dart';
 import '../widgets/common.dart';
 
 Future<void> showSettingsSheet(BuildContext context) => showModalBottomSheet(
@@ -22,7 +25,14 @@ class _SettingsSheet extends StatelessWidget {
   Future<void> _backup(AppState state) async {
     try {
       final now = DateTime.now();
-      final json = encodeBackup(await state.db.allSessions(), now);
+      final db = state.db;
+      final json = encodeBackup(
+          Backup(await db.users(), await db.allSessions(),
+              adjustments:
+                  await db.adjustmentsBetween('0000-01-01', '9999-12-31'),
+              projects: await db.projects(),
+              overtime: await db.overtime()),
+          now);
       final saved = await FileService.saveText(
           'work_hours_backup_${dayKey(now)}.json', json,
           mimeType: 'application/json');
@@ -32,15 +42,42 @@ class _SettingsSheet extends StatelessWidget {
     }
   }
 
+  Future<void> _overtime(AppState state) async {
+    final current = await state.db.overtime();
+    if (!host.mounted) return;
+    var hours =
+        current.afterMinutes == 0 ? '' : hoursText(current.afterMinutes);
+    var percent = '${current.percent}';
+    await showForm(
+      host,
+      title: 'Overtime pay',
+      fields: (_) => [
+        field('Overtime starts after (hours per day)', hours, (v) => hours = v,
+            number: true, hint: 'Leave empty to turn off'),
+        field('Overtime rate (% of normal)', percent, (v) => percent = v,
+            number: true, hint: '200 means double pay'),
+      ],
+      onSave: () async {
+        final after = hours.trim().isEmpty ? 0 : parseHours(hours);
+        final pct = int.tryParse(percent.trim());
+        if (after == null || pct == null || pct < 100 || pct > 500) {
+          return 'Enter valid hours and a rate from 100 to 500.';
+        }
+        return state.change(() => state.db
+            .setOvertime(Overtime(afterMinutes: after, percent: pct)));
+      },
+    );
+  }
+
   Future<void> _restore(AppState state) async {
     try {
       final text = await FileService.pickText();
       if (text == null || !host.mounted) return;
-      final sessions = decodeBackup(text);
+      final backup = decodeBackup(text);
       final replace = await showDialog<bool>(
         context: host,
         builder: (c) => AlertDialog(
-          title: Text('Restore ${sessions.length} sessions'),
+          title: Text('Restore ${backup.sessions.length} sessions'),
           content: const Text('Merge adds them to what is on this phone.\n\n'
               'Replace ERASES everything on this phone first.'),
           actions: [
@@ -57,7 +94,7 @@ class _SettingsSheet extends StatelessWidget {
         ),
       );
       if (replace == null) return;
-      final message = await state.restore(sessions, replace: replace);
+      final message = await state.restore(backup, replace: replace);
       if (host.mounted) showMessage(host, message);
     } on FormatException catch (e) {
       if (host.mounted) showMessage(host, e.message);
@@ -84,6 +121,14 @@ class _SettingsSheet extends StatelessWidget {
               onSelectionChanged: (s) => state.setThemeMode(s.first),
             ),
             const SizedBox(height: 8),
+            ListTile(
+              leading: const Icon(Icons.more_time),
+              title: const Text('Overtime pay'),
+              onTap: () {
+                Navigator.pop(context);
+                _overtime(state);
+              },
+            ),
             ListTile(
               leading: const Icon(Icons.save_alt),
               title: const Text('Export full backup'),

@@ -1,14 +1,18 @@
 import 'package:fl_chart/fl_chart.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 
 import '../models/work_session.dart';
 import '../services/export_service.dart';
 import '../services/file_service.dart';
 import '../services/report_service.dart';
+import '../state/app_state.dart';
 import '../utils/format.dart';
 import '../widgets/common.dart';
-
-enum ReportKind { day, month, year }
+import '../widgets/period.dart';
+import '../widgets/user_bar.dart';
+import 'project_report.dart';
+import 'salary_report.dart';
 
 class ReportsScreen extends StatefulWidget {
   const ReportsScreen({super.key});
@@ -17,28 +21,9 @@ class ReportsScreen extends StatefulWidget {
 }
 
 class _ReportsScreenState extends State<ReportsScreen> {
-  ReportKind _kind = ReportKind.month;
-  DateTime _date = DateTime.now();
-
-  void _move(int by) => setState(() {
-        _date = switch (_kind) {
-          ReportKind.day =>
-            DateTime(_date.year, _date.month, _date.day + by),
-          ReportKind.month => DateTime(_date.year, _date.month + by),
-          ReportKind.year => DateTime(_date.year + by),
-        };
-      });
-
-  Future<void> _pickDay() async {
-    final first = DateTime(2000);
-    final last = DateTime(2100);
-    final d = await showDatePicker(
-        context: context,
-        initialDate: _date,
-        firstDate: first,
-        lastDate: last);
-    if (d != null && mounted) setState(() => _date = d);
-  }
+  String _report = 'work';
+  Selection _selection = Selection(Period.month, DateTime.now());
+  DateTime get _date => _selection.date;
 
   Future<void> _export(String name, String csv) async {
     try {
@@ -50,50 +35,56 @@ class _ReportsScreenState extends State<ReportsScreen> {
     }
   }
 
+  /// One row per user, shown when "All users" is selected.
+  List<Widget> _perUser(List<WorkSession> sessions) {
+    final state = context.read<AppState>();
+    if (!state.allUsers) return const [];
+    return [
+      const ListTile(title: Text('Hours by employee')),
+      for (final e in byUser(sessions).entries)
+        ListTile(
+          leading: const Icon(Icons.person),
+          title: Text(state.names[e.key] ?? ''),
+          subtitle: Text('${e.value.workingDays} working day(s)'),
+          trailing: Text(hm(e.value.totalSeconds)),
+          onTap: () => state.selectUser(e.key),
+        ),
+      const Divider(),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
-    final y = _date.year;
-    final m = _date.month;
-    final (from, to, label) = switch (_kind) {
-      ReportKind.day => (dayKey(_date), dayKey(_date), prettyDate(_date)),
-      ReportKind.month => (
-          dayKey(DateTime(y, m)),
-          dayKey(DateTime(y, m + 1, 0)),
-          '${monthName(m)} $y'
-        ),
-      ReportKind.year => ('$y-01-01', '$y-12-31', '$y'),
-    };
-
     return Column(
       children: [
-        Padding(
-          padding: const EdgeInsets.only(top: 8),
-          child: SegmentedButton<ReportKind>(
-            segments: const [
-              ButtonSegment(value: ReportKind.day, label: Text('Daily')),
-              ButtonSegment(value: ReportKind.month, label: Text('Monthly')),
-              ButtonSegment(value: ReportKind.year, label: Text('Yearly')),
-            ],
-            selected: {_kind},
-            onSelectionChanged: (s) => setState(() => _kind = s.first),
-          ),
+        SegmentedButton<String>(
+          segments: const [
+            ButtonSegment(value: 'work', label: Text('Work')),
+            ButtonSegment(value: 'salary', label: Text('Salary')),
+            ButtonSegment(value: 'projects', label: Text('Projects')),
+          ],
+          selected: {_report},
+          onSelectionChanged: (s) => setState(() => _report = s.first),
         ),
-        PeriodBar(
-          label: label,
-          onPrevious: () => _move(-1),
-          onNext: () => _move(1),
-          onPick: _kind == ReportKind.day ? _pickDay : null,
+        if (_report != 'projects') const UserBar(includeAll: true),
+        PeriodSelector(
+          value: _selection,
+          onChanged: (v) => setState(() => _selection = v),
         ),
         Expanded(
-          child: SessionsBuilder(
-            from: from,
-            to: to,
+          child: _report == 'salary'
+              ? SalaryReport(_selection)
+              : _report == 'projects'
+                  ? ProjectReport(_selection)
+                  : SessionsBuilder(
+            from: _selection.from,
+            to: _selection.to,
             builder: (context, sessions) => ListView(
               padding: const EdgeInsets.all(12),
-              children: switch (_kind) {
-                ReportKind.day => _daily(sessions),
-                ReportKind.month => _monthly(sessions),
-                ReportKind.year => _yearly(sessions),
+              children: switch (_selection.kind) {
+                Period.day => _daily(sessions),
+                Period.month => _monthly(sessions),
+                Period.year => _yearly(sessions),
               },
             ),
           ),
@@ -114,17 +105,21 @@ class _ReportsScreenState extends State<ReportsScreen> {
           padding: EdgeInsets.all(8),
           child: Text('The running session is not included in the total.'),
         ),
-      for (final s in sessions) SessionTile(s),
+      ..._perUser(sessions),
+      for (final s in sessions)
+        SessionTile(s, showUser: context.read<AppState>().allUsers),
     ];
   }
 
   List<Widget> _monthly(List<WorkSession> sessions) {
+    final everyone = context.read<AppState>().allUsers;
     final report = PeriodSummary(sessions);
     return [
       Row(children: [
         StatCard('Grand total', hm(report.totalSeconds)),
         StatCard('Working days', '${report.workingDays}'),
-        StatCard('Daily average', hm(report.averageSeconds)),
+        if (!everyone)
+          StatCard('Daily average', hm(report.averageSeconds)),
       ]),
       const SizedBox(height: 8),
       OutlinedButton.icon(
@@ -134,18 +129,18 @@ class _ReportsScreenState extends State<ReportsScreen> {
             ? null
             : () => _export(
                 'work_hours_${_date.year}_${two(_date.month)}.csv',
-                monthlyCsv(_date.year, _date.month, sessions)),
+                monthlyCsv(_date.year, _date.month, sessions,
+                    context.read<AppState>().names)),
       ),
+      ..._perUser(sessions),
       for (final d in report.days)
         ListTile(
           title: Text(prettyDate(parseDayKey(d.date))),
           subtitle: Text('${d.sessions.length} session(s)'
               '${d.hasOpen ? ', 1 running' : ''}'),
           trailing: Text(hm(d.totalSeconds)),
-          onTap: () => setState(() {
-            _date = parseDayKey(d.date);
-            _kind = ReportKind.day;
-          }),
+          onTap: () => setState(() =>
+              _selection = Selection(Period.day, parseDayKey(d.date))),
         ),
     ];
   }
@@ -167,17 +162,17 @@ class _ReportsScreenState extends State<ReportsScreen> {
         onPressed: sessions.isEmpty
             ? null
             : () => _export('work_hours_${_date.year}.csv',
-                yearlyCsv(_date.year, sessions)),
+                yearlyCsv(_date.year, sessions,
+                context.read<AppState>().names)),
       ),
+      ..._perUser(sessions),
       for (var i = 0; i < 12; i++)
         ListTile(
           title: Text(monthName(i + 1)),
           subtitle: Text('${months[i].workingDays} working day(s)'),
           trailing: Text(hm(months[i].totalSeconds)),
-          onTap: () => setState(() {
-            _date = DateTime(_date.year, i + 1);
-            _kind = ReportKind.month;
-          }),
+          onTap: () => setState(() => _selection =
+              Selection(Period.month, DateTime(_date.year, i + 1))),
         ),
     ];
   }

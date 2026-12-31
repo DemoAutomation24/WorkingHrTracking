@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import 'data/database_helper.dart';
 import 'screens/history_screen.dart';
 import 'screens/home_screen.dart';
+import 'screens/projects_screen.dart';
 import 'screens/reports_screen.dart';
 import 'screens/settings_sheet.dart';
 import 'state/app_state.dart';
@@ -73,7 +74,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(const ['Work Hours', 'History', 'Reports'][_tab]),
+        title: Text(const ['Work Hours', 'History', 'Projects', 'Reports'][_tab]),
         actions: [
           IconButton(
             icon: const Icon(Icons.settings_outlined),
@@ -96,6 +97,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                   children: const [
                     HomeScreen(),
                     HistoryScreen(),
+                    ProjectsScreen(),
                     ReportsScreen(),
                   ],
                 ),
@@ -109,6 +111,10 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
               label: 'Home'),
           NavigationDestination(
               icon: Icon(Icons.history), label: 'History'),
+          NavigationDestination(
+              icon: Icon(Icons.work_outline),
+              selectedIcon: Icon(Icons.work),
+              label: 'Projects'),
           NavigationDestination(
               icon: Icon(Icons.bar_chart_outlined),
               selectedIcon: Icon(Icons.bar_chart),
