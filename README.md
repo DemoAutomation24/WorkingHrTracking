@@ -1,0 +1,64 @@
+# Work Hours: offline punch in / punch out tracker
+
+All data stays in SQLite on the phone. No server, no Firebase, no internet permission in the release APK.
+
+**Status: not yet compiled.** The first build is the first real compile. If it stops with an error, send the error text back.
+
+## Get the APK
+
+### Option A: cloud build (nothing to install)
+1. Create a **private** repository on github.com.
+2. Unzip, then upload the *contents* of the `work_hours` folder to it. Make sure `.github/workflows/build-apk.yml` went up (it is in a hidden folder; if missing, use **Add file > Create new file**, type that path and paste the contents).
+3. Open the **Actions** tab and wait for **Build APK**.
+4. Open the finished run and download **work-hours-apk**. Unzip it to get `app-release.apk`.
+
+Only the build uses the internet. The app never does.
+
+### Option B: your own PC
+Needs Flutter 3.50 or newer, Android Studio (Android SDK) and Python 3.
+
+```bash
+cd work_hours
+bash setup.sh                  # Windows: use Git Bash
+flutter test
+flutter build apk --release
+```
+APK: `build/app/outputs/flutter-apk/app-release.apk`.
+On Windows, if `python3` is not found, run the commands in `setup.sh` one by one with `python`.
+
+### Install
+Copy the APK to the phone, tap it, and allow "install unknown apps" when asked.
+
+## Keep the signing key
+`signing/` holds the key generated for your app. Android only installs an update over the old app if it is signed with the same key; otherwise you must uninstall, which **erases your data**. Keep a copy of the folder and never make the repository public.
+
+## Code walkthrough, in order
+| Step | File | What it does |
+|---|---|---|
+| 1 | `pubspec.yaml` | Packages |
+| 2 | `lib/models/work_session.dart` | One Login to Logout record |
+| 2 | `lib/data/database_helper.dart` | Schema and all SQL |
+| 3 | `lib/state/app_state.dart` | State (provider), double-tap guard |
+| 4 | `lib/main.dart` | Themes, 3-tab navigation, reload on resume |
+| 4 | `lib/screens/home_screen.dart` | Timer and Login / Logout |
+| 4 | `lib/screens/history_screen.dart`, `session_editor.dart` | View, add, edit, delete |
+| 4 | `lib/screens/reports_screen.dart` | Daily, monthly, yearly and chart |
+| 5 | `lib/services/`, `lib/screens/settings_sheet.dart` | CSV, backup, restore, theme |
+| 6 | `test/app_test.dart` | Tests for the rules below |
+
+## How edge cases behave
+- **Double tap:** buttons disable while saving, taps within 2 seconds of a punch are ignored, and the database allows only one running session.
+- **App killed or phone restarted:** the login time is already saved; elapsed time is `now - login`.
+- **Midnight:** one session, counted on the day it started.
+- **Forgot to log out:** a warning appears after 16 hours; tap it to fix.
+- **Overlapping or future manual entries:** rejected with a message.
+- **Running session:** not included in report totals until you log out.
+- **Changing the phone clock** changes the elapsed time, because there is no server time.
+
+## Backup and CSV
+Both open Android's **Save** dialog; choose Downloads or Documents. To move phones: gear icon > **Export full backup**, copy the JSON file across, then **Import backup**. Uninstalling the app deletes its data, so export now and then.
+
+## Check on your phone
+1. Login, swipe the app away, wait a minute, reopen: the timer has kept counting.
+2. Turn on flight mode and use every screen.
+3. Export a backup and a CSV, then import the backup with **Merge** (it should skip everything).
