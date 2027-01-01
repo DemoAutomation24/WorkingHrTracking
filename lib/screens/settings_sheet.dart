@@ -149,7 +149,7 @@ class _SettingsSheet extends StatelessWidget {
             ),
             const Padding(
               padding: EdgeInsets.all(12),
-              child: Text('Work Hours version 1.3.2'),
+              child: Text('Work Hours version 1.4.0'),
             ),
           ],
         ),

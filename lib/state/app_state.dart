@@ -59,6 +59,7 @@ class AppState extends ChangeNotifier {
       loadError = '$e';
     }
     loading = false;
+    revision++; // project cost includes running time, so reload screens
     notifyListeners();
   }
 

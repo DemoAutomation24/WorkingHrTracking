@@ -11,6 +11,7 @@ import '../utils/format.dart';
 import '../utils/money.dart';
 import '../widgets/common.dart';
 import '../widgets/project_widgets.dart';
+import 'link_time_screen.dart';
 import 'projects_screen.dart';
 
 /// Add or edit one costed line.
@@ -217,12 +218,20 @@ class ProjectDetailScreen extends StatelessWidget {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const Text('Total project cost'),
+                          Text(p.budgetPaise == 0
+                              ? 'Total project cost'
+                              : data.costPaise > p.budgetPaise
+                                  ? 'Cost over estimate'
+                                  : 'Cost remaining'),
                           HealthChip(data.health),
                         ],
                       ),
-                      Text(rupees(data.costPaise),
-                          style: theme.textTheme.displaySmall),
+                      Text(
+                          rupees(p.budgetPaise == 0
+                              ? data.costPaise
+                              : (p.budgetPaise - data.costPaise).abs()),
+                          style: theme.textTheme.displaySmall
+                              ?.copyWith(fontWeight: FontWeight.w700)),
                       const SizedBox(height: 8),
                       EstimateBar(data),
                       const Divider(height: 24),
@@ -250,6 +259,13 @@ class ProjectDetailScreen extends StatelessWidget {
                     ],
                   ),
                 ),
+              ),
+              OutlinedButton.icon(
+                icon: const Icon(Icons.playlist_add),
+                label: const Text('Add earlier logins'),
+                onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                        builder: (_) => LinkTimeScreen(p))),
               ),
               if (byPerson.isNotEmpty)
                 const ListTile(title: Text('By employee')),

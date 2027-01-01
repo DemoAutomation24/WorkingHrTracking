@@ -22,6 +22,17 @@ class FileService {
     return saved != null;
   }
 
+  static Future<bool> saveBytes(String fileName, Uint8List bytes,
+      {required String mimeType}) async {
+    final saved = await FilePicker.saveFile(
+      dialogTitle: 'Save $fileName',
+      fileName: fileName,
+      bytes: bytes,
+      mimeType: mimeType,
+    );
+    return saved != null;
+  }
+
   /// Returns null if the user cancelled.
   static Future<String?> pickText() async {
     final file = await FilePicker.pickFile();

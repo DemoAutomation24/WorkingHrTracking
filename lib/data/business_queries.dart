@@ -120,6 +120,17 @@ extension BusinessQueries on DatabaseHelper {
     });
   }
 
+  /// Attaches existing logins to a project. Times and rates are unchanged.
+  Future<void> linkSessions(List<int> ids, int projectId) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      for (final id in ids) {
+        await txn.update('sessions', {'project_id': projectId},
+            where: 'id = ?', whereArgs: [id]);
+      }
+    });
+  }
+
   Future<void> deleteProject(int id) async {
     final db = await database;
     await db.transaction((txn) async {

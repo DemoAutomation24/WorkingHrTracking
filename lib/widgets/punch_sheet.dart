@@ -25,8 +25,19 @@ class _PunchSheet extends StatefulWidget {
 }
 
 class _PunchSheetState extends State<_PunchSheet> {
-  int? _projectId;
+  static const _general = 0;
+  int? _choice; // null = nothing chosen yet
   final _task = TextEditingController();
+  int? get _projectId => _choice == _general ? null : _choice;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.projects.isEmpty) _choice = _general;
+    if (widget.projects.length == 1) {
+      _choice = widget.projects.first.project.id;
+    }
+  }
 
   @override
   void dispose() {
@@ -60,15 +71,15 @@ class _PunchSheetState extends State<_PunchSheet> {
               Wrap(spacing: 8, runSpacing: 8, children: [
                 ChoiceChip(
                   label: const Text('General (no project)'),
-                  selected: _projectId == null,
-                  onSelected: (_) => setState(() => _projectId = null),
+                  selected: _choice == _general,
+                  onSelected: (_) => setState(() => _choice = _general),
                 ),
                 for (final p in widget.projects)
                   ChoiceChip(
                     label: Text(p.project.name),
-                    selected: _projectId == p.project.id,
+                    selected: _choice == p.project.id,
                     onSelected: (_) =>
-                        setState(() => _projectId = p.project.id),
+                        setState(() => _choice = p.project.id),
                   ),
               ]),
               const SizedBox(height: 12),
@@ -88,9 +99,11 @@ class _PunchSheetState extends State<_PunchSheet> {
               const SizedBox(height: 16),
               FilledButton.icon(
                 icon: const Icon(Icons.play_arrow),
-                label: const Text('Start'),
-                onPressed: () => Navigator.pop<WorkChoice>(context,
-                    (projectId: _projectId, task: _task.text.trim())),
+                label: Text(_choice == null ? 'Choose a project' : 'Start'),
+                onPressed: _choice == null
+                    ? null
+                    : () => Navigator.pop<WorkChoice>(context,
+                        (projectId: _projectId, task: _task.text.trim())),
               ),
             ],
           ),

@@ -98,7 +98,10 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                 ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tab,
-        onDestinationSelected: (i) => setState(() => _tab = i),
+        onDestinationSelected: (i) {
+          setState(() => _tab = i);
+          context.read<AppState>().load();
+        },
         destinations: const [
           NavigationDestination(
               icon: Icon(Icons.timer_outlined),

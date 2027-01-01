@@ -13,6 +13,7 @@ import '../widgets/period.dart';
 import '../widgets/user_bar.dart';
 import 'project_report.dart';
 import 'salary_report.dart';
+import 'summary_report.dart';
 
 class ReportsScreen extends StatefulWidget {
   const ReportsScreen({super.key});
@@ -21,7 +22,7 @@ class ReportsScreen extends StatefulWidget {
 }
 
 class _ReportsScreenState extends State<ReportsScreen> {
-  String _report = 'work';
+  String _report = 'summary';
   Selection _selection = Selection(Period.month, DateTime.now());
   DateTime get _date => _selection.date;
 
@@ -57,22 +58,33 @@ class _ReportsScreenState extends State<ReportsScreen> {
   Widget build(BuildContext context) {
     return Column(
       children: [
-        SegmentedButton<String>(
-          segments: const [
-            ButtonSegment(value: 'work', label: Text('Work')),
-            ButtonSegment(value: 'salary', label: Text('Salary')),
-            ButtonSegment(value: 'projects', label: Text('Projects')),
+        Wrap(
+          spacing: 8,
+          alignment: WrapAlignment.center,
+          children: [
+            for (final (value, text) in const [
+              ('summary', 'Summary'),
+              ('work', 'Work'),
+              ('salary', 'Salary'),
+              ('projects', 'Projects'),
+            ])
+              ChoiceChip(
+                label: Text(text),
+                selected: _report == value,
+                onSelected: (_) => setState(() => _report = value),
+              ),
           ],
-          selected: {_report},
-          onSelectionChanged: (s) => setState(() => _report = s.first),
         ),
-        if (_report != 'projects') const UserBar(includeAll: true),
+        if (_report == 'work' || _report == 'salary')
+          const UserBar(includeAll: true),
         PeriodSelector(
           value: _selection,
           onChanged: (v) => setState(() => _selection = v),
         ),
         Expanded(
-          child: _report == 'salary'
+          child: _report == 'summary'
+              ? SummaryReport(_selection)
+              : _report == 'salary'
               ? SalaryReport(_selection)
               : _report == 'projects'
                   ? ProjectReport(_selection)

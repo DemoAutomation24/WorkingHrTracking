@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../state/app_state.dart';
 import '../utils/format.dart';
+import '../utils/money.dart';
 import '../widgets/common.dart';
 import '../widgets/project_widgets.dart';
 import '../widgets/punch_sheet.dart';
@@ -78,7 +79,6 @@ class _HomeScreenState extends State<HomeScreen> {
         .fold<int>(0, (sum, s) => sum + s.elapsedSeconds(now));
 
     final working = active != null;
-    final onColor = working ? Colors.white : colors.onSurface;
     final matches =
         state.projects.where((p) => p.project.id == active?.projectId);
     final project = matches.isEmpty ? null : matches.first;
@@ -92,47 +92,74 @@ class _HomeScreenState extends State<HomeScreen> {
       children: [
         const UserBar(),
         const SizedBox(height: 12),
-        AnimatedContainer(
-          duration: const Duration(milliseconds: 300),
-          padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 20),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(28),
-            color: working ? null : colors.surfaceContainerHigh,
-            gradient: working
-                ? const LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [Color(0xFF3949AB), Color(0xFF00796B)])
-                : null,
-          ),
-          child: Column(children: [
-            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              Icon(Icons.circle,
-                  size: 10,
-                  color: working ? const Color(0xFF69F0AE) : colors.outline),
-              const SizedBox(width: 8),
-              Text(working ? 'Working' : 'Logged out',
-                  style: theme.textTheme.titleSmall
-                      ?.copyWith(color: onColor)),
+        if (project != null)
+          Center(child: HealthChip(project.health)),
+        const SizedBox(height: 8),
+        Center(
+          child: SizedBox.square(
+            dimension: 250,
+            child: Stack(fit: StackFit.expand, children: [
+              CircularProgressIndicator(
+                // Share of the project's estimate used so far.
+                value: project?.used.clamp(0.0, 1.0).toDouble() ?? 0,
+                strokeWidth: 16,
+                strokeCap: StrokeCap.round,
+                backgroundColor: colors.surfaceContainerHighest,
+                color: project == null
+                    ? colors.primary
+                    : healthStyle(context, project.health).$2,
+              ),
+              Padding(
+                padding: const EdgeInsets.all(28),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(working ? 'Working' : 'Logged out',
+                        style: theme.textTheme.labelLarge),
+                    FittedBox(
+                      child: Text(hms(elapsed),
+                          style: theme.textTheme.displayMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures()
+                              ])),
+                    ),
+                    Text(
+                        active != null
+                            ? '${what.isEmpty ? 'General work' : what}\n'
+                                'Since ${clock(active.login)}'
+                            : 'Tap Login to start',
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center),
+                  ],
+                ),
+              ),
             ]),
-            const SizedBox(height: 8),
-            FittedBox(
-              child: Text(hms(elapsed),
-                  style: theme.textTheme.displayLarge?.copyWith(
-                      color: onColor,
-                      fontWeight: FontWeight.w700,
-                      fontFeatures: const [FontFeature.tabularFigures()])),
-            ),
-            const SizedBox(height: 8),
-            Text(
-                active != null
-                    ? '${what.isEmpty ? 'General work' : what}\n'
-                        'Since ${clock(active.login)}'
-                    : 'Tap Login to start',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: onColor)),
-          ]),
+          ),
         ),
+        if (project != null) ...[
+          const SizedBox(height: 12),
+          Row(children: [
+            StatCard(
+                project.remainingSeconds < 0 && project.estSeconds > 0
+                    ? 'Hours over'
+                    : 'Hours left',
+                project.estSeconds == 0
+                    ? 'Not set'
+                    : hm(project.remainingSeconds.abs())),
+            StatCard(
+                project.project.budgetPaise > 0 &&
+                        project.costPaise > project.project.budgetPaise
+                    ? 'Cost over'
+                    : 'Cost left',
+                project.project.budgetPaise == 0
+                    ? 'Not set'
+                    : rupees(
+                        (project.project.budgetPaise - project.costPaise)
+                            .abs())),
+          ]),
+        ],
         const SizedBox(height: 12),
         Row(children: [
           Expanded(
@@ -165,23 +192,16 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ],
         ]),
-        if (project != null)
+        if (active != null &&
+            project == null &&
+            state.projects.any((p) => !p.project.completed))
           Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(children: [
-                    Expanded(
-                        child: Text(project.project.name,
-                            style: theme.textTheme.titleMedium)),
-                    HealthChip(project.health),
-                  ]),
-                  const SizedBox(height: 10),
-                  EstimateBar(project),
-                ],
-              ),
+            color: colors.errorContainer,
+            child: ListTile(
+              leading: const Icon(Icons.link_off),
+              title: const Text('This time is not linked to a project'),
+              subtitle: const Text('Tap to choose the project.'),
+              onTap: () => openEditor(context, session: active),
             ),
           ),
         if (working && elapsed > 16 * 3600)
